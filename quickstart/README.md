@@ -24,7 +24,7 @@ Bash blocks run on Linux, macOS, and WSL; PowerShell blocks run on Windows Power
 
 ## Download and install
 
-Clone [`zlink-java-examples`](https://github.com/zlink-systems/zlink-java-examples).
+Clone [`zlink-java-examples`](https://github.com/zlinksystems/zlink-java-examples).
 Run the commands below from its `quickstart/` directory.
 
 `gradle/libs.versions.toml` pins the framework, Spring Boot, Kotlin, and Jackson versions.

@@ -24,7 +24,7 @@ bash 블록은 Linux·macOS·WSL에서, PowerShell 블록은 Windows PowerShell 
 
 ## 내려받기와 설치
 
-[`zlink-java-examples`](https://github.com/zlink-systems/zlink-java-examples) 저장소를 clone한다.
+[`zlink-java-examples`](https://github.com/zlinksystems/zlink-java-examples) 저장소를 clone한다.
 아래 명령은 저장소의 `quickstart/`에서 실행한다.
 
 `gradle/libs.versions.toml`이 framework와 Spring Boot·Kotlin·Jackson의 버전을 고정한다.
