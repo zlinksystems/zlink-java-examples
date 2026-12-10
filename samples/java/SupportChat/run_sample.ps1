@@ -22,7 +22,9 @@ function Protect-ConfigFile([string]$Path) {
 }
 
 function Get-LogCount([string[]]$Paths, [string]$Evidence) {
-    return @(Select-String -Path $Paths -Pattern $Evidence -SimpleMatch -ErrorAction SilentlyContinue).Count
+    $existingPaths = @($Paths | Where-Object { Test-Path -LiteralPath $_ })
+    if ($existingPaths.Count -eq 0) { return 0 }
+    return @(Select-String -LiteralPath $existingPaths -Pattern $Evidence -SimpleMatch).Count
 }
 
 function Wait-LogCount([string[]]$Paths, [string]$Evidence, [int]$Expected) {
@@ -89,7 +91,7 @@ try {
     $redisPrefix = "zlink:supportchat:sample:${PID}:$([Guid]::NewGuid().ToString('N'))"
 
     $apiConfig = Join-Path $RunDir "api.properties"
-    Set-ZlinkSampleUtf8File -Path $apiConfig -Value @(
+    Set-ZlinkSampleProperties -Path $apiConfig -Value @(
         "sample.redisEndpoint=$($redis.Endpoint)",
         "sample.redisKeyPrefix=$redisPrefix",
         "sample.logDirectory=$LogDir",
@@ -98,7 +100,7 @@ try {
         "sample.apiHttpEndpoint=$apiHttpEndpoint"
     )
     $sessionConfig = Join-Path $RunDir "session.properties"
-    Set-ZlinkSampleUtf8File -Path $sessionConfig -Value @(
+    Set-ZlinkSampleProperties -Path $sessionConfig -Value @(
         "sample.redisEndpoint=$($redis.Endpoint)",
         "sample.redisKeyPrefix=$redisPrefix",
         "sample.logDirectory=$LogDir",
@@ -107,7 +109,7 @@ try {
         "sample.supportSpotRouterEndpoint=$supportRouterEndpoint"
     )
     $supportConfig = Join-Path $RunDir "support.properties"
-    Set-ZlinkSampleUtf8File -Path $supportConfig -Value @(
+    Set-ZlinkSampleProperties -Path $supportConfig -Value @(
         "sample.redisEndpoint=$($redis.Endpoint)",
         "sample.redisKeyPrefix=$redisPrefix",
         "sample.logDirectory=$LogDir",

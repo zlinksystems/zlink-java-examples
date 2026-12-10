@@ -4,8 +4,7 @@
 Java로 옮긴 것이다. Actor·STREAM은 담지 않았다. 문서가 읽는 `--8<--` 마커 이름은 .NET
 쪽과 같게 두었다.
 
-Kotlin tutorial이 같은 Gradle build 안 `../kotlin/`에 있다. 두 언어는 subproject만
-나누어 쓰고 `settings.gradle.kts`·`gradle/libs.versions.toml`·wrapper는 함께 쓴다.
+이 tutorial은 Gradle root의 `settings.gradle.kts`·`gradle/libs.versions.toml`·wrapper를 함께 쓴다.
 
 ## 전제 조건
 
@@ -102,7 +101,7 @@ HTTP client 단계는 mesh 밖의 HTTP client가 Client와 Server의 HTTP 표면
 first request: p1 rookie
 request shaping: status 200 weight 2
 json body: player 200 room 8ed46dd8-e11d-40fd-8e95-c7be5eda90bc chat 202
-response kinds: typed 200 raw application/json fetch anonymous
+response kinds: typed 200 raw application/json fetch speedy-p2
 compressed response: 200 encoding-removed true
 redirect: 200 p1
 basic auth: without 401 with 200
@@ -156,18 +155,35 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:5280/players/p1/profile'
   기동 중이다. `docker run --rm -p 6379:6379 redis`를 다른 터미널에 띄워 두고, 로그에
   `Ready to accept connections`가 뜬 뒤 tutorial을 실행한다.
 
+- **Redis용 6379 포트가 이미 사용 중이다.** `redis-cli -h 127.0.0.1 -p 6379 ping`의
+  응답이 `PONG`이면 기존 Redis를 사용한다. `docker run`을 생략하고 이전 tutorial
+  process를 종료한 뒤 아래 `zlink-tutorial-java:*` 키 정리 명령을 실행한다. 그런 다음
+  Server와 Client를 다시 실행한다. 기존 Redis는 tutorial 종료 시에도 중지하지 않는다.
+
 - **`Address already in use` (5280/5281/7501/7502/7511/7512/7521).** 이전 실행이 아직
   떠 있다. 두 process를 모두 종료한 뒤 다시 실행한다.
 
 - **`ZLinkConfigurationException: MeshNode descriptor publication failed [mesh=game,
   status=REJECTED_CONFLICT]`, 또는 프로필 호출이 계속 `503 one-way route is not
-  connected`를 낸다.** 같은 Redis를 다른 실행(다른 tutorial 시도, 이전에 비정상 종료한
-  Server)이 먼저 써서 `zlink-tutorial-java:` 키 아래 mesh descriptor가 남아 있을 때 나온다.
-  그 키만 지우고 Server부터 다시 실행한다 — 다른 언어의 tutorial(`zlink-tutorial-dotnet:`
-  등)은 건드리지 않는다.
+  connected`를 낸다.** 튜토리얼은 Fixed RID를 사용한다. 정상 종료는 MeshNode
+  descriptor를 삭제하므로 다시 시작하면 Missing을 처음 관찰한 뒤 owner lease fencing
+  margin의 3배(기본 15초) 동안 host가 Preparing에 머문다. renew 주기마다 게시를 다시
+  시도하고 대기가 끝난 뒤 Ready가 된다. 강제 종료 후 이전 owner lease는 최대 30초 동안 유효할 수 있다
+  ([owner lease TTL 기본값](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/spec/server/05-location-relocation/01-location-runtime.ko.md#L709-L716)).
+  만료된 뒤 Server를 시작한다. lease가 무효임을 처음 관찰한 뒤에도 같은 대기를 거치며,
+  host는 renew 주기마다 claim을 다시 시도한다. tutorial 데이터를 초기화하려면 이전
+  tutorial process를 종료하고 아래 명령으로 `zlink-tutorial-java:` 키만 삭제한다. 이
+  작업도 대기를 건너뛰지는 않는다. 다른 언어의 tutorial(`zlink-tutorial-dotnet:` 등)에
+  속한 키는 지우지 않는다.
 
   ```bash
   redis-cli --scan --pattern 'zlink-tutorial-java:*' | xargs -r redis-cli del
+  ```
+
+  Windows에서는 같은 Redis에 연결된 `redis-cli`로 다음 명령을 실행한다.
+
+  ```powershell
+  redis-cli --scan --pattern 'zlink-tutorial-java:*' | ForEach-Object { redis-cli DEL $_ | Out-Null }
   ```
 
 ## 구성
@@ -193,11 +209,11 @@ runtime weight endpoint 하나를 연다. Server도 HTTP를 여는 덕분에 emb
 |---|---|
 | Client HTTP | 5280 |
 | Server HTTP (weight endpoint) | 5281 |
-| mesh listen (Server) | `tcp://0.0.0.0:7501` |
-| mesh listen (Client) | `tcp://0.0.0.0:7502` |
+| mesh listen (Server) | `tcp://127.0.0.1:7501` |
+| mesh listen (Client) | `tcp://127.0.0.1:7502` |
 | ClientServer | 7511 |
 | fanout publisher | `tcp://127.0.0.1:7512` |
-| stream node (Server) | `tcp://0.0.0.0:7521` |
+| stream node (Server) | `tcp://127.0.0.1:7521` |
 
 ## 단계
 
@@ -245,9 +261,8 @@ channel 호출과 달리 후보를 고르지 않으므로 그대로 실패한다
 
 1. 받는 node가 `setRoutingId`로 id를 고정해야 한다. 고정하지 않으면 생성된 id라 부르는
    쪽이 URL에 적을 수 없다.
-2. 받는 node가 `setAdvertiseHost`로 **부르는 쪽이 실제로 접속한 주소**를 알려야 한다.
-   bind 주소 `0.0.0.0`을 그대로 광고하면 아래 3의 대조에서 어긋나 admission이 거부된다.
-   거부는 조용하다. 로그에 남지 않고 `PEER_READY`만 영영 나오지 않는다.
+2. 받는 node가 광고하는 endpoint는 **부르는 쪽이 실제로 접속한 주소**와 일치해야 한다.
+   이 예제의 listen 주소와 `setAdvertiseHost`는 모두 `127.0.0.1`이다.
 3. 부르는 쪽이 `peerConnections().connect(RoutingId, endpoint)`로 어느 id가 그 endpoint에
    있는지 알려야 한다.
 
@@ -511,12 +526,23 @@ HTTP/1.1 404
 $ ./java/StreamClient/build/install/StreamClient/bin/StreamClient
 connected: true
 round trip: 178ms        # STREAM request/reply
-bound player: p1         # 연결을 player에 묶는다
-pushed: speedy           # player가 그 연결로 밀어 준다
+actor bound: p1
+bound player: p1          # 연결에 Actor가 하나인 상태
+pushed: speedy, actor: p1 # connector에서 handle 없이 전송·수신
+actor bound: p2
+bound player: p2
+actor handle: p1
+actor handle: p2
+received actor id: p1
+pushed: speedy-p1, actor: p1
+received actor id: p2
+pushed: speedy-p2, actor: p2
 ```
 
-`pushed`가 핵심이다. client는 nickname 변경만 보냈고, 응답이 아니라 **player가 스스로 민
-알림**을 받았다.
+`pushed`는 nickname 변경 요청의 응답이 아닌 **각 player가 같은 연결로 보낸 알림**이다.
+첫 요청은 Actor가 하나라 connector에서 handle 없이 보낸다. 둘을 묶은 뒤에는 Actor handle로
+각 player를 지정한다. handle 없이 connector에서 알림을 받는 callback도 메시지의 `ActorId`로
+발신 Actor를 구분할 수 있다.
 
 Java 쪽에서 알아 둘 것은 다음과 같다.
 
@@ -659,7 +685,7 @@ curl -i -X POST http://127.0.0.1:5280/rooms/<roomId>/import \
 | `session-handler` | `Server/.../sessions/PingHandler.java` |
 | `session-actor-bind` | `Server/.../sessions/AuthenticateHandler.java` |
 | `stream-register` | `Server/.../ServerApplication.java` |
-| `stream-client` · `session-actor-client` | `StreamClient/.../StreamClientProgram.java` |
+| `stream-client` · `session-actor-client` · `single-actor-send` · `actor-id-receive` · `actor-handle-events` · `actor-handle-send` · `actor-handle-per-handle-receive` · `actor-handle-send-call` · `actor-handle-receive` | `StreamClient/.../StreamClientProgram.java` |
 | `http-client-create` | `HttpClient/.../HttpClientProgram.java` |
 | `http-first-request` | `HttpClient/.../HttpClientProgram.java` |
 | `http-request-shaping` | `HttpClient/.../HttpClientProgram.java` |

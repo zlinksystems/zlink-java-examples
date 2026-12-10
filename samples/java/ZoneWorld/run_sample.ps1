@@ -5,6 +5,13 @@ param(
 
 Set-StrictMode -Version Latest
 . "$PSScriptRoot/../../redis-common.ps1"
+if ($IsWindows) {
+    $windowsProcessHelper = Join-Path $PSScriptRoot "../../windows-process-common.ps1"
+    if (-not (Test-Path -LiteralPath $windowsProcessHelper)) {
+        $windowsProcessHelper = Join-Path $PSScriptRoot "../../../../dotnet/samples/windows-process-common.ps1"
+    }
+    . $windowsProcessHelper
+}
 $ErrorActionPreference = "Stop"
 
 $SampleDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -90,7 +97,8 @@ function Start-ManagedProcess {
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][string]$Executable,
         [Parameter(Mandatory = $true)][string[]]$Arguments,
-        [switch]$ArchiveExisting
+        [switch]$ArchiveExisting,
+        [switch]$DedicatedConsole
     )
     $outputPath = Get-CurrentLogPath $Name
     $errorPath = Get-CurrentErrorLogPath $Name
@@ -103,10 +111,15 @@ function Start-ManagedProcess {
             Move-Item -LiteralPath $errorPath -Destination (Join-Path $LogDir "$Name.$suffix.err.log")
         }
     }
-    $argumentLine = ($Arguments | ForEach-Object { ConvertTo-ZlinkSampleProcessArgument $_ }) -join " "
-    $process = Start-ZlinkSampleProcess -FilePath $Executable -ArgumentList $argumentLine `
-            -WorkingDirectory $SampleDir -RedirectStandardOutput $outputPath `
-            -RedirectStandardError $errorPath
+    if ($IsWindows -and $DedicatedConsole) {
+        $process = [Zlink.SampleWindowsProcessGroup]::StartConsole(
+            $Executable, $Arguments, $SampleDir, $outputPath, $errorPath)
+    } else {
+        $argumentLine = ($Arguments | ForEach-Object { ConvertTo-ZlinkSampleProcessArgument $_ }) -join " "
+        $process = Start-ZlinkSampleProcess -FilePath $Executable -ArgumentList $argumentLine `
+                -WorkingDirectory $SampleDir -RedirectStandardOutput $outputPath `
+                -RedirectStandardError $errorPath
+    }
     $Processes.Add($process)
     return $process
 }
@@ -117,7 +130,9 @@ function Start-Role {
         [Parameter(Mandatory = $true)][string]$Executable,
         [Parameter(Mandatory = $true)][string[]]$Arguments
     )
-    $process = Start-ManagedProcess $Name $Executable $Arguments -ArchiveExisting
+    $dedicatedConsole = $Name -like "zone-node-*"
+    $process = Start-ManagedProcess $Name $Executable $Arguments -ArchiveExisting `
+        -DedicatedConsole:$dedicatedConsole
     $NodeProcesses[$Name] = $process
     Write-Host "    started $Name pid=$($process.Id)"
     return $process
@@ -127,9 +142,20 @@ function Stop-Node {
     param([Parameter(Mandatory = $true)][string]$Name, [string]$Mode = "KILL")
     if (-not $NodeProcesses.ContainsKey($Name)) { return }
     $process = $NodeProcesses[$Name]
-    if (-not $process.HasExited) { Stop-ZlinkSampleProcessTree -Process $process }
-    $process.WaitForExit()
-    $NodeProcesses.Remove($Name)
+    if ($Mode -eq "TERM") {
+        if ($process.HasExited) {
+            throw "$Name exited before graceful shutdown."
+        }
+        if (-not [Zlink.SampleWindowsProcessGroup]::SendCtrlC($process.Id)) {
+            throw "$Name did not exit after graceful shutdown."
+        }
+        Assert-ZlinkSampleFrameworkTermination -LogDir $LogDir -RoleLogs @("$Name.log")
+    } else {
+        if (-not $process.HasExited) { Stop-ZlinkSampleProcessTree -Process $process }
+        $process.WaitForExit()
+    }
+    [void]$Processes.Remove($process)
+    [void]$NodeProcesses.Remove($Name)
 }
 
 function Wait-Log {
@@ -237,7 +263,8 @@ function Write-ServerConfig {
         $advertise = "127.0.0.1"
     }
     $path = Join-Path $ConfigDir "$Name.properties"
-    Set-ZlinkSampleUtf8File -Path $path -Value @(
+    Set-ZlinkSampleProperties -Path $path -Value @(
+        "sample.zone-capacity=$(switch ($Node) { zone-node-1 { 1 } zone-node-2 { 3 } default { 0 } })",
         "sample.role=$Role",
         "sample.node-id=$Node",
         "sample.mesh-endpoint=tcp://${bindHost}:$Mesh",
@@ -257,8 +284,8 @@ function Write-ClientConfig {
     param([Parameter(Mandatory = $true)][string]$Id)
     $safeId = $Id.Replace(',', '-')
     $path = Join-Path $ConfigDir "client-$safeId-$($script:ClientRunNumber).properties"
-    $armFile = (Join-Path $RunDir "b8-block-command-44").Replace('\', '/')
-    Set-ZlinkSampleUtf8File -Path $path -Value @(
+    $armFile = Join-Path $RunDir "b8-block-command-44"
+    Set-ZlinkSampleProperties -Path $path -Value @(
         "sample.gateway-endpoint=tcp://127.0.0.1:$GatewayStream",
         "sample.ops-endpoint=tcp://127.0.0.1:$OpsStream",
         "sample.scenarios=$Id",
@@ -439,7 +466,7 @@ try {
             @{ Name = "proxy-zone-node-2"; Port = $Mesh2 },
             @{ Name = "proxy-gateway"; Port = $GatewayMesh })) {
             $arguments = @(
-                (Join-Path $SampleDir "Support/SessionRouteBlockProxy.java"),
+                (Join-Path $PSScriptRoot "../../Support/SessionRouteBlockProxy.java"),
                 "--listen-host", "127.0.0.1", "--listen-port", "$($proxy.Port)",
                 "--target-host", "127.0.0.2", "--target-port", "$($proxy.Port)",
                 "--arm-file", (Join-Path $RunDir "b8-block-command-44"))
@@ -475,6 +502,8 @@ try {
     $ClientErrorLog = Join-Path $LogDir "client.err.log"
     $RunnerLog = Join-Path $LogDir "runner.log"
     New-Item -ItemType File -Force -Path $ClientLog, $ClientErrorLog, $RunnerLog | Out-Null
+
+    if (-not (Invoke-Client "LAYOUT")) { throw "initial Ops layout probe failed" }
 
     if ($G4Proven) { Add-Verdict "ZW-G4" $true }
     if ($B8Proven) { Add-Verdict "ZW-B8" $true }
@@ -591,16 +620,13 @@ try {
         Add-Verdict "ZW-F1-population" ($bots.Count -eq 8) "bot roster count=$($bots.Count)"
     }
     if (Test-Scenario "ZW-F2") {
+        $boundary = Select-String -LiteralPath $ClientLog -Pattern 'ops-bot-boundary bot=([^ ]+) source=([^ ]+) target=([^ ]+)' | Select-Object -First 1
+        if (-not $boundary) { throw "Ops did not select a cross-owner X boundary" }
+        $bot = $boundary.Matches[0].Groups[1].Value
+        $target = $boundary.Matches[0].Groups[3].Value
         $crossed = $false
         for ($attempt = 0; $attempt -lt 300 -and -not $crossed; $attempt++) {
-            $node1 = Get-LogText @("zone-node-1")
-            $node2 = Get-LogText @("zone-node-2")
-            $node1Bots = @($node1 -split "`r`n|`n|`r" | Select-String -Pattern 'player=(bot-[^,]+), bot=true, initial=false' |
-                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-            $node2Bots = @($node2 -split "`r`n|`n|`r" | Select-String -Pattern 'player=(bot-[^,]+), bot=true, initial=false' |
-                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-            $crossed = @($node1Bots | Where-Object { $node2 -like "*player=$_, bot=true*" }).Count -gt 0 -or
-                @($node2Bots | Where-Object { $node1 -like "*player=$_, bot=true*" }).Count -gt 0
+            $crossed = (Get-LogText @($target)).Contains("player=$bot, bot=true, initial=false")
             if (-not $crossed) { Start-Sleep -Milliseconds 100 }
         }
         Add-Verdict "ZW-F2" $crossed "no correlated cross-owner bot handoff"

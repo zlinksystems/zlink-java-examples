@@ -61,7 +61,10 @@ function Wait-LogCount {
         [string]$Text,
         [int]$Expected)
     for ($attempt = 0; $attempt -lt 300; $attempt++) {
-        $count = @(Select-String -Path $PathPattern -Pattern $Text -SimpleMatch -ErrorAction SilentlyContinue).Count
+        $count = 0
+        if (Test-Path -Path $PathPattern) {
+            $count = @(Select-String -Path $PathPattern -Pattern $Text -SimpleMatch).Count
+        }
         if ($count -eq $Expected) {
             return
         }
@@ -128,7 +131,7 @@ try {
     function Write-ApiConfig {
         param([string]$Name, [int]$HttpPort, [int]$ChannelPort, [int]$RoutePort)
         $path = Join-Path $RunDir "$Name.properties"
-        Set-ZlinkSampleUtf8File -Path $path -Value @(
+        Set-ZlinkSampleProperties -Path $path -Value @(
             "sample.nodeId=$Name",
             "sample.apiBindUrl=http://127.0.0.1:$HttpPort",
             "sample.apiChannelEndpoint=tcp://127.0.0.1:$ChannelPort",
@@ -151,7 +154,7 @@ try {
             [int]$PeerSpotPort,
             [int]$PeerPubPort)
         $path = Join-Path $RunDir "$Name.properties"
-        Set-ZlinkSampleUtf8File -Path $path -Value @(
+        Set-ZlinkSampleProperties -Path $path -Value @(
         "sample.nodeId=$Name",
         "sample.apiChannelEndpoints=$ApiChannels",
         "sample.playEndpoint=tcp://127.0.0.1:$StreamPort",

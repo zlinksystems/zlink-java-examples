@@ -303,12 +303,78 @@ public final class GameQuestClientScenario {
                                         progress.questId().equals(Messages.QuestIds.FirstHunt)
                                                 && progress.currentCount() == 5));
 
+        ensure(
+                postRaw(
+                        options.apiAHttpEndpoint(),
+                        "/self-check/projection/player-alice/"
+                                + Messages.QuestIds.OpenAuction
+                                + "/delete"));
+        Messages.GetQuestProgressRes beforeClose =
+                apiAStream
+                        .request(new Messages.GetQuestProgressReq("player-alice"))
+                        .submit(Messages.GetQuestProgressRes.class)
+                        .toCompletableFuture()
+                        .join();
+        ensure(
+                beforeClose.activeQuests().stream()
+                        .noneMatch(
+                                progress ->
+                                        progress.questId().equals(Messages.QuestIds.OpenAuction)));
+        System.out.println("gamequest-close-requested player=player-alice");
+        waitForApplicationRelease();
+        Messages.SyncQuestProgressRes closeReplay =
+                apiAStream
+                        .request(new Messages.SyncQuestProgressReq("player-alice"))
+                        .submit(Messages.SyncQuestProgressRes.class)
+                        .toCompletableFuture()
+                        .join();
+        ensure(hasProgress(closeReplay.updatedQuests(), Messages.QuestIds.FirstHunt, 5));
+        ensure(
+                closeReplay.updatedQuests().stream()
+                        .anyMatch(
+                                progress ->
+                                        progress.questId().equals(Messages.QuestIds.OpenAuction)
+                                                && progress.status()
+                                                        .equals(
+                                                                Messages.QuestStatuses
+                                                                        .RewardGranted)));
+        System.out.println("gamequest-close-replay=completed");
+
         apiAStream.close().submit().toCompletableFuture().join();
         apiBStream.close().submit().toCompletableFuture().join();
         ZLinkStreamConnector reconnectedStream =
                 connectorFactory.apply(options.apiBStreamEndpoint());
         try {
             reconnectedStream.connect().submit().toCompletableFuture().join();
+            // Spot address messaging section 5: API B can retain the closed owner's route.
+            // Preserve that query's stale terminal; the next independent query resolves
+            // the current owner before the new session joins.
+            Messages.GetQuestProgressRes reconnectedProjection;
+            try {
+                reconnectedProjection =
+                        reconnectedStream
+                                .request(new Messages.GetQuestProgressReq("player-alice"))
+                                .submit(Messages.GetQuestProgressRes.class)
+                                .toCompletableFuture()
+                                .join();
+            } catch (java.util.concurrent.CompletionException error) {
+                ensure(isUnavailable(error));
+                reconnectedProjection =
+                        reconnectedStream
+                                .request(new Messages.GetQuestProgressReq("player-alice"))
+                                .submit(Messages.GetQuestProgressRes.class)
+                                .toCompletableFuture()
+                                .join();
+            }
+            ensure(
+                    reconnectedProjection.activeQuests().stream()
+                            .anyMatch(
+                                    progress ->
+                                            progress.questId().equals(Messages.QuestIds.FirstHunt)
+                                                    && progress.status()
+                                                            .equals(
+                                                                    Messages.QuestStatuses
+                                                                            .RewardGranted)));
             Messages.JoinSessionRes reconnectedAlice =
                     reconnectedStream
                             .request(new Messages.JoinSessionReq("player-alice"))
@@ -371,27 +437,6 @@ public final class GameQuestClientScenario {
         System.out.println(SampleNames.ServerEvidenceMarker);
     }
 
-    public void verifyRehydrated(ZLinkStreamConnector apiAStream) {
-        apiAStream.connect().submit().toCompletableFuture().join();
-        Messages.JoinSessionRes joined =
-                apiAStream
-                        .request(new Messages.JoinSessionReq("player-alice"))
-                        .submit(Messages.JoinSessionRes.class)
-                        .toCompletableFuture()
-                        .join();
-        ensure(
-                joined.activeQuests().stream()
-                        .anyMatch(
-                                progress ->
-                                        progress.questId().equals(Messages.QuestIds.FirstHunt)
-                                                && progress.currentCount() == 5
-                                                && progress.status()
-                                                        .equals(
-                                                                Messages.QuestStatuses
-                                                                        .RewardGranted)));
-        apiAStream.close().submit().toCompletableFuture().join();
-    }
-
     public void verifyOwnerUnavailable(ZLinkStreamConnector apiAStream) throws Exception {
         String playerId = "player-owner-unavailable";
         apiAStream.connect().submit().toCompletableFuture().join();
@@ -400,7 +445,8 @@ public final class GameQuestClientScenario {
                 .submit(Messages.JoinSessionRes.class)
                 .toCompletableFuture()
                 .join();
-        waitForOwnerTerminationRelease();
+        System.out.println(SampleNames.OwnerJoinCompletedMarker);
+        waitForApplicationRelease();
         try {
             apiAStream
                     .request(
@@ -500,7 +546,7 @@ public final class GameQuestClientScenario {
         throw new IllegalStateException("Projection did not reach " + questId + "=" + currentCount);
     }
 
-    private void waitForOwnerTerminationRelease() throws IOException, InterruptedException {
+    private void waitForApplicationRelease() throws IOException, InterruptedException {
         if (options.ownerUnavailableReleaseFile().isBlank()) {
             throw new IllegalStateException("sample.ownerUnavailableReleaseFile is required");
         }
@@ -545,7 +591,7 @@ public final class GameQuestClientScenario {
                 }
             }
         }
-        throw new IllegalStateException("Timed out waiting for owner termination release");
+        throw new IllegalStateException("Timed out waiting for application release");
     }
 
     private static boolean isUnavailable(Throwable error) {
@@ -557,7 +603,7 @@ public final class GameQuestClientScenario {
             }
             if (current instanceof IllegalStateException remote
                     && remote.getMessage() != null
-                    && remote.getMessage().startsWith("Unavailable:")) {
+                    && remote.getMessage().startsWith("unavailable:")) {
                 return true;
             }
             current = current.getCause();

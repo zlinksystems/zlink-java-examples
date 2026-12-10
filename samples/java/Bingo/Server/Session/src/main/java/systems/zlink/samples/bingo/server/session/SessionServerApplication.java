@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Bean;
 
 import systems.zlink.framework.codecs.protobuf.ZLinkProtobufCodec;
 import systems.zlink.framework.configuration.ZLinkMeshNodeBuilder;
-import systems.zlink.framework.configuration.ZLinkMessageFlowLogMode;
 import systems.zlink.framework.locations.redis.ZLinkRedisLocationStore;
 import systems.zlink.framework.monitoring.ZLinkRouteMeshRuntime;
 import systems.zlink.framework.spring.EnableZLinkFramework;
@@ -34,10 +33,12 @@ public final class SessionServerApplication {
     }
 
     @Bean
-    ZLinkFrameworkConfigurer sessionFramework(SampleTopology topology) {
+    ZLinkFrameworkConfigurer sessionFramework(
+            SampleTopology topology, ZLinkRedisLocationStore locations) {
         return options -> {
+            options.addLocationStore(locations);
             options.addHandlersFromPackageOf(SessionServerApplication.class);
-            options.configureDispatch().messageFlow(ZLinkMessageFlowLogMode.NORMAL);
+            options.configureDispatch().messageFlow(topology.diagnosticsLevel());
             options.codecs().use(ZLinkProtobufCodec.defaultCodec());
             options.configureLocations();
             // --8<-- [start:doc-bingo-session-register]

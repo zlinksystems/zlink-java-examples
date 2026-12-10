@@ -6,9 +6,8 @@ Full walkthrough (all 12 stages, Java ↔ .NET surface differences, and the
 release CI job runs verbatim: prerequisites, download and install, build,
 run, verify, and troubleshooting.
 
-The Kotlin tutorial lives next to this one, in the same Gradle build
-(`../kotlin/`). Both share `settings.gradle.kts`, `gradle/libs.versions.toml`,
-and the wrapper.
+This tutorial shares `settings.gradle.kts`, `gradle/libs.versions.toml`, and the wrapper with
+the Gradle root.
 
 ## Prerequisites
 
@@ -110,7 +109,7 @@ the authenticated Server admin surface.
 first request: p1 rookie
 request shaping: status 200 weight 2
 json body: player 200 room 8ed46dd8-e11d-40fd-8e95-c7be5eda90bc chat 202
-response kinds: typed 200 raw application/json fetch anonymous
+response kinds: typed 200 raw application/json fetch speedy-p2
 compressed response: 200 encoding-removed true
 redirect: 200 p1
 basic auth: without 401 with 200
@@ -209,18 +208,37 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:5280/players/p1/profile'
   running in another terminal until its log shows
   `Ready to accept connections`, then run the tutorial.
 
+- **Port 6379 is already in use by Redis.** If
+  `redis-cli -h 127.0.0.1 -p 6379 ping` returns `PONG`, use that Redis and
+  skip `docker run`. Stop any processes from a previous tutorial run, execute
+  the `zlink-tutorial-java:*` key cleanup command below, then restart the
+  Server and Client. Do not stop the existing Redis when the tutorial ends.
+
 - **`Address already in use`
   (5280/5281/7501/7502/7511/7512/7521).** A previous run is still up. Stop
   both processes and run again.
 
 - **`ZLinkConfigurationException: MeshNode descriptor publication failed
   [mesh=game, status=REJECTED_CONFLICT]`, or the profile call keeps
-  returning `503 one-way route is not connected`.** This happens when
-  another run left a mesh descriptor behind under the `zlink-tutorial-java:`
-  key prefix in the same Redis. Clear only that prefix and restart the
-  Server — leave other languages' tutorial keys (`zlink-tutorial-dotnet:`,
-  etc.) alone.
+  returning `503 one-way route is not connected`.** The tutorial uses a Fixed
+  RID. A normal shutdown removes its MeshNode descriptor, so the next start
+  waits for three owner lease fencing margins after first observing the
+  descriptor as Missing (15 seconds by default). The host stays Preparing and
+  retries publication on each owner lease renewal. After a forced stop, the
+  previous owner lease can remain valid for up to 30 seconds
+  ([default owner lease TTL](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/spec/server/05-location-relocation/01-location-runtime.ko.md#L709-L716)).
+  Wait for it to expire before starting the Server; after the first invalid
+  lease observation, the same wait applies. To reset tutorial data, stop
+  earlier tutorial processes and clear only the `zlink-tutorial-java:` keys
+  with the command below. This does not bypass the wait. Leave other
+  languages' tutorial keys (`zlink-tutorial-dotnet:`, etc.) intact.
 
   ```bash
   redis-cli --scan --pattern 'zlink-tutorial-java:*' | xargs -r redis-cli del
+  ```
+
+  On Windows, run this with `redis-cli` connected to the same Redis:
+
+  ```powershell
+  redis-cli --scan --pattern 'zlink-tutorial-java:*' | ForEach-Object { redis-cli DEL $_ | Out-Null }
   ```

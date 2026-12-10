@@ -1,15 +1,17 @@
-# ZLink Java And Kotlin Samples
-
-This directory contains Java and Kotlin samples for the published
+This directory contains samples for the published
 `zlink-framework-*` package version (see `gradle/zlink-sample-dependencies.settings.gradle.kts`'s
-`zlink.frameworkVersion` default). Java samples are under `java/`, Kotlin
-samples are under `kotlin/`, and both languages implement the same seven
-sample scenarios defined by the
-[common sample documents](../../../doc/framework/common/sample/README.ko.md).
+`zlink.frameworkVersion` default). The seven sample scenarios are defined by the
+[common sample documents](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.ko.md).
+
+# ZLink Java Samples
+
+Java samples are under `java/`.
 
 한국어: [`README.ko.md`](./README.ko.md)
 
 ## Prerequisites
+
+Bash blocks run on Linux, macOS, and WSL; PowerShell blocks run on Windows PowerShell 7. `cmd` is not supported.
 
 - **JDK 25.** Gradle toolchain is pinned to 25
   (`gradle/zlink-jvm-baseline.settings.gradle.kts`). No Gradle toolchain
@@ -28,14 +30,14 @@ sample scenarios defined by the
 
 No Python is required. The Linux port-reservation helper
 (`runner-common.sh`'s `zlink_sample_reserve_ports_in_range`) and the Windows
-ZoneWorld ZW-B8 fault proxy (`ZoneWorld/Support/SessionRouteBlockProxy.java`)
+ZoneWorld ZW-B8 fault proxy (`Support/SessionRouteBlockProxy.java`)
 both run as JDK single-file source programs (`java <file>.java ...`), so the
 JDK 25 above is the only runtime either one needs.
 
 ## Download and install
 
-Clone the `zlink-java-examples` repository and run from its `samples/`
-directory; it builds against the published `zlink-framework-*` packages from
+Clone `zlink-java-examples` and run from its `samples/` directory.
+It builds against the published `zlink-framework-*` packages from
 Maven Central (version: see
 `zlink.frameworkVersion`'s default in
 `gradle/zlink-sample-dependencies.settings.gradle.kts`). There is nothing
@@ -50,10 +52,14 @@ The run scripts (see "Run" below) build as part of running, so a separate
 build step isn't required. To check the IDE-importable Gradle build without
 running any scenario:
 
+**Linux · macOS · WSL — bash**
+
 ```bash title="linux"
 ./gradlew projects
 ./gradlew buildAllSamples
 ```
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 .\gradlew.bat projects
@@ -64,12 +70,14 @@ running any scenario:
 
 Every sample root owns a `run_sample.sh` and a `run_sample.ps1`, and one
 invocation runs one sample end to end. The
-[common sample document](../../../doc/framework/common/sample/README.ko.md)
+[common sample document](https://github.com/zlink-systems/zlink/blob/main/framework/doc/framework/common/sample/README.ko.md)
 owns this rule in its "The Sample Run Script And Redis Isolation Standard"
 section. Redis needs no separate setup: each script starts and removes its
 own container (see "Prerequisites" — Docker is the only requirement).
 
 Linux/WSL:
+
+**Linux · macOS · WSL — bash**
 
 ```bash title="linux"
 ./java/Bingo/run_sample.sh
@@ -79,16 +87,11 @@ Linux/WSL:
 ./java/SupportChat/run_sample.sh
 ./java/TicTacToe/run_sample.sh
 ./java/ZoneWorld/run_sample.sh
-./kotlin/Bingo/run_sample.sh
-./kotlin/DeliveryDispatch/run_sample.sh
-./kotlin/GameQuest/run_sample.sh
-./kotlin/ShoppingMall/run_sample.sh
-./kotlin/SupportChat/run_sample.sh
-./kotlin/TicTacToe/run_sample.sh
-./kotlin/ZoneWorld/run_sample.sh
 ```
 
 Windows:
+
+**Windows — PowerShell 7**
 
 ```powershell title="windows"
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\java\Bingo\run_sample.ps1
@@ -98,16 +101,11 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\java\ShoppingMall\run_sample.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\java\SupportChat\run_sample.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\java\TicTacToe\run_sample.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\java\ZoneWorld\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\Bingo\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\DeliveryDispatch\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\GameQuest\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\ShoppingMall\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\SupportChat\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\TicTacToe\run_sample.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\kotlin\ZoneWorld\run_sample.ps1
 ```
 
 ## Verify
+
+Examples smoke runs this block exactly as written.
 
 Each sample runner starts role-specific Spring processes, waits for readiness,
 runs the probe or client scenario, and removes the processes and Redis
@@ -152,27 +150,17 @@ success.
 | `ShoppingMall` | Channel service selection, order workflow, event streams, projections, and fanout events | Redis location store |
 | `ZoneWorld` | Gateway, two ZoneNodes, and Ops roles: Actor transfer across zones, zone Logical Multicast, Node direct operations, and runtime events | Redis location store |
 
-Both language directories contain these seven sample roots. Their internal file
-layouts follow each language and are not required to be identical:
+Each language directory contains these seven sample roots. Its internal file layout may differ.
 
 ```text
-samples/
-|-- java/
-|   |-- Bingo/
-|   |-- DeliveryDispatch/
-|   |-- GameQuest/
-|   |-- ShoppingMall/
-|   |-- SupportChat/
-|   |-- TicTacToe/
-|   `-- ZoneWorld/
-`-- kotlin/
-    |-- Bingo/
-    |-- DeliveryDispatch/
-    |-- GameQuest/
-    |-- ShoppingMall/
-    |-- SupportChat/
-    |-- TicTacToe/
-    `-- ZoneWorld/
+samples/java/
+|-- Bingo/
+|-- DeliveryDispatch/
+|-- GameQuest/
+|-- ShoppingMall/
+|-- SupportChat/
+|-- TicTacToe/
+`-- ZoneWorld/
 ```
 
 The common sample documents own workflow and message contracts. An individual
@@ -200,12 +188,12 @@ channel.
 
 ## Project Layout
 
-Open `framework/languages/java` in IntelliJ IDEA to load the framework and all
-sample modules through the included `zlink-framework-java-samples` Gradle
+In a source repository, open `framework/languages/java` in IntelliJ IDEA to load the
+framework and all sample modules through the included `zlink-framework-java-samples` Gradle
 build. Opening this `samples/` directory directly loads only the sample build.
 
-Individual sample directories use `standalone.settings.gradle.kts` for their
-runner and do not add nested `settings.gradle.kts` roots. Shared message
+Sample runners build from the shared `samples/` Gradle root and do not add
+nested `settings.gradle.kts` roots. Shared message
 contracts stay under `shared/contracts`. Server topology, ChannelName,
 endpoint, packet, and timing settings stay under `server/configuration`;
 client-only settings stay under `client/configuration`.

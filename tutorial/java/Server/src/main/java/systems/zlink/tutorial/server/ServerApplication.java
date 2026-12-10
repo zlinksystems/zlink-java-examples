@@ -3,6 +3,8 @@ package systems.zlink.tutorial.server;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -16,6 +18,7 @@ import systems.zlink.framework.locations.redis.ZLinkRedisLocationOptions;
 import systems.zlink.framework.locations.redis.ZLinkRedisLocationStore;
 import systems.zlink.framework.locations.redis.ZLinkRedisRelocationOptions;
 import systems.zlink.framework.locations.redis.ZLinkRedisRelocationStore;
+import systems.zlink.framework.runtime.host.ZLinkFrameworkRuntime;
 import systems.zlink.framework.spring.EnableZLinkFramework;
 import systems.zlink.framework.spring.ZLinkFrameworkConfigurer;
 import systems.zlink.tutorial.server.actors.Player;
@@ -79,14 +82,11 @@ public class ServerApplication {
             // as peers. The routing id names this node; without it the Framework assigns
             // a generated one, which a caller cannot type into a URL.
             //
-            // The advertise host is what this node puts in the descriptor it hands a
-            // peer. A caller that names a routing id in connect(...) compares that
-            // descriptor against the endpoint it dialed, so the bind address 0.0.0.0
-            // has to be replaced by an address the caller actually used. Leave it out
-            // and admission is refused, silently, as long as the process runs.
+            // A caller that names a routing id in connect(...) compares the advertised
+            // endpoint against the endpoint it dialed. Both use 127.0.0.1 here.
             ZLinkMeshNodeBuilder mesh =
                     options.addRouteMesh("game")
-                            .listen("tcp://0.0.0.0:7501")
+                            .listen("tcp://127.0.0.1:7501")
                             .setAdvertiseHost("127.0.0.1")
                             .setRoutingId(RoutingId.from("game-server-1"));
             // --8<-- [end:mesh-register]
@@ -133,6 +133,7 @@ public class ServerApplication {
             // rejected at startup.
             options.addFanoutChannel("broadcast")
                     .connect("tcp://127.0.0.1:7512")
+                    .subscribe(Contracts.MaintenanceNotice.class.getSimpleName())
                     .addPublishHandler(
                             MaintenanceNoticeSubscriber.class, Contracts.MaintenanceNotice.class);
             // --8<-- [end:fanout-subscribe]
@@ -176,7 +177,7 @@ public class ServerApplication {
             // and actor dispatch must be on for a session to relay to its player.
             // Session handlers are registered here rather than inside the session.
             options.addStreamNode("client-stream")
-                    .bind("tcp://0.0.0.0:7521")
+                    .bind("tcp://127.0.0.1:7521")
                     .enableActorDispatch()
                     .registerSession(GameSession.class)
                     .addSessionPacketHandler(PingHandler.class)
@@ -211,4 +212,22 @@ class ChannelWeightController {
 
     record WeightChanged(String channel, int weight) {}
 }
+
 // --8<-- [end:weight-runtime]
+
+@RestController
+class HostReadinessController {
+
+    private final ZLinkFrameworkRuntime runtime;
+
+    HostReadinessController(ZLinkFrameworkRuntime runtime) {
+        this.runtime = runtime;
+    }
+
+    @GetMapping("/ops/ready")
+    ResponseEntity<Void> readiness() {
+        return runtime.status().isReady()
+                ? ResponseEntity.ok().build()
+                : ResponseEntity.status(503).build();
+    }
+}

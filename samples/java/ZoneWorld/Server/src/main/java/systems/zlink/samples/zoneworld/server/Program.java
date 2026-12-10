@@ -149,7 +149,9 @@ public final class Program {
             options.addLocationStore(locations);
             options.addRelocationStore(relocationStore);
             options.addHandlersFromPackageOf(Program.class);
+            // --8<-- [start:doc-monitoring-flow]
             options.configureDispatch().messageFlow(ZLinkMessageFlowLogMode.NORMAL);
+            // --8<-- [end:doc-monitoring-flow]
 
             // A zone node names its application identity in the routing id prefix; the
             // framework appends a per-process UUID, so a replacement started for the same
@@ -195,7 +197,9 @@ public final class Program {
                         .addSpotFactory(
                                 ZoneWorldNames.ZONE_SPOT_TYPE,
                                 ZoneSpot.class,
-                                factory -> factory.stableTypeLimit(2).disableRelocation())
+                                factory ->
+                                        factory.stableTypeLimit(topology.zoneCapacityValue())
+                                                .disableRelocation())
                         .addActorFactory(
                                 ZoneWorldNames.PLAYER_ACTOR_TYPE,
                                 PlayerActor.class,

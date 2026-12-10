@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import systems.zlink.contracts.core.RoutingId;
+import systems.zlink.framework.actors.ActorRef;
 import systems.zlink.framework.actors.ZLinkActorClient;
 import systems.zlink.framework.actors.ZLinkActorCreateResult;
 import systems.zlink.framework.actors.ZLinkActorManager;
@@ -19,6 +20,8 @@ import systems.zlink.framework.channels.ZLinkRouteClient;
 import systems.zlink.framework.configuration.ZLinkMeshNodeBuilder;
 import systems.zlink.framework.locations.redis.ZLinkRedisLocationOptions;
 import systems.zlink.framework.locations.redis.ZLinkRedisLocationStore;
+import systems.zlink.framework.runtime.host.ZLinkFrameworkRuntime;
+import systems.zlink.framework.spots.SpotRef;
 import systems.zlink.framework.spots.ZLinkSpotManager;
 import systems.zlink.framework.spring.EnableZLinkFramework;
 import systems.zlink.framework.spring.ZLinkFrameworkConfigurer;
@@ -26,6 +29,7 @@ import systems.zlink.tutorial.shared.Contracts;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 @EnableZLinkFramework
@@ -54,7 +58,7 @@ public class ClientApplication {
 
             // --8<-- [start:channel-client-register]
             // This node opens an endpoint too. Both sides listen to become peers.
-            ZLinkMeshNodeBuilder mesh = options.addRouteMesh("game").listen("tcp://0.0.0.0:7502");
+            ZLinkMeshNodeBuilder mesh = options.addRouteMesh("game").listen("tcp://127.0.0.1:7502");
 
             // client() means this node exposes no handler for the channel; it only calls.
             mesh.channelName("profile").client();
@@ -78,7 +82,8 @@ public class ClientApplication {
             // no change here.
             options.addFanoutChannel("broadcast")
                     .setRoutingIdPrefix("game-client-broadcast")
-                    .enablePublisher("tcp://127.0.0.1:7512");
+                    .enablePublisher("tcp://127.0.0.1:7512")
+                    .setNoDrop(true);
             // --8<-- [end:fanout-publish-register]
 
             // --8<-- [start:spot-client-register]
@@ -101,18 +106,28 @@ class TutorialController {
     private final ZLinkSpotManager rooms;
     private final ZLinkActorManager playerManager;
     private final ZLinkActorClient players;
+    private final ZLinkFrameworkRuntime runtime;
 
     TutorialController(
             ZLinkRouteClient route,
             ZLinkFanoutClient fanout,
             ZLinkSpotManager rooms,
             ZLinkActorManager playerManager,
-            ZLinkActorClient players) {
+            ZLinkActorClient players,
+            ZLinkFrameworkRuntime runtime) {
         this.route = route;
         this.fanout = fanout;
         this.rooms = rooms;
         this.playerManager = playerManager;
         this.players = players;
+        this.runtime = runtime;
+    }
+
+    @GetMapping("/ops/ready")
+    ResponseEntity<Void> readiness() {
+        return runtime.status().isReady()
+                ? ResponseEntity.ok().build()
+                : ResponseEntity.status(503).build();
     }
 
     // --8<-- [start:channel-request-call]
@@ -229,35 +244,35 @@ class TutorialController {
     // and only while it is ready to receive. Nothing is sent to the object.
     @GetMapping("/locations/rooms/{roomId}")
     CompletionStage<ResponseEntity<Map<String, String>>> findRoom(@PathVariable String roomId) {
-        return rooms.find(roomId)
-                .thenApply(
-                        found ->
-                                found.map(
-                                                room ->
-                                                        ResponseEntity.ok(
-                                                                Map.of(
-                                                                        "spotId", room.spotId(),
-                                                                        "node",
-                                                                                room.nodeRid()
-                                                                                        .toString())))
-                                        .orElseGet(() -> ResponseEntity.notFound().build()));
+        return rooms.find(roomId).thenApply(TutorialController::roomLocation);
     }
 
     @GetMapping("/locations/players/{playerId}")
     CompletionStage<ResponseEntity<Map<String, String>>> findPlayer(@PathVariable String playerId) {
-        return playerManager
-                .find(playerId)
-                .thenApply(
-                        found ->
-                                found.map(
-                                                player ->
-                                                        ResponseEntity.ok(
-                                                                Map.of(
-                                                                        "actorId", player.actorId(),
-                                                                        "node",
-                                                                                player.nodeRid()
-                                                                                        .toString())))
-                                        .orElseGet(() -> ResponseEntity.notFound().build()));
+        return playerManager.find(playerId).thenApply(TutorialController::playerLocation);
+    }
+
+    private static ResponseEntity<Map<String, String>> roomLocation(Optional<SpotRef> room) {
+        return room.map(TutorialController::roomLocation).orElseGet(TutorialController::notFound);
+    }
+
+    private static ResponseEntity<Map<String, String>> roomLocation(SpotRef room) {
+        return ResponseEntity.ok(
+                Map.of("spotId", room.spotId(), "node", room.nodeRid().toString()));
+    }
+
+    private static ResponseEntity<Map<String, String>> playerLocation(Optional<ActorRef> player) {
+        return player.map(TutorialController::playerLocation)
+                .orElseGet(TutorialController::notFound);
+    }
+
+    private static ResponseEntity<Map<String, String>> playerLocation(ActorRef player) {
+        return ResponseEntity.ok(
+                Map.of("actorId", player.actorId(), "node", player.nodeRid().toString()));
+    }
+
+    private static ResponseEntity<Map<String, String>> notFound() {
+        return ResponseEntity.notFound().build();
     }
 
     // --8<-- [end:location-find]

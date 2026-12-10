@@ -99,7 +99,9 @@ function Protect-ConfigFile {
 
 function Get-LogCount {
     param([string[]]$Path, [string]$Evidence)
-    return @(Select-String -Path $Path -Pattern $Evidence -SimpleMatch -ErrorAction SilentlyContinue).Count
+    $existingPaths = @($Path | Where-Object { Test-Path -LiteralPath $_ })
+    if ($existingPaths.Count -eq 0) { return 0 }
+    return @(Select-String -LiteralPath $existingPaths -Pattern $Evidence -SimpleMatch).Count
 }
 
 function Wait-LogCount {
@@ -149,7 +151,7 @@ try {
     $commonProperties = @"
 sample.redisEndpoint=$redisEndpoint
 sample.redisKeyPrefix=$redisKeyPrefix
-sample.logDirectory=$($FlowLogDir.Replace('\', '/'))
+sample.logDirectory=$FlowLogDir
 sample.apiAChannelEndpoint=tcp://$($apiAChannel.Host):$($apiAChannel.Port)
 sample.apiBChannelEndpoint=tcp://$($apiBChannel.Host):$($apiBChannel.Port)
 sample.apiAMeshEndpoint=tcp://$($apiAMesh.Host):$($apiAMesh.Port)
@@ -170,7 +172,7 @@ sample.matchmakingRouterEndpoint=tcp://$($matchmakingRouter.Host):$($matchmaking
         } else {
             "tcp://$($apiAMatchmaking.Host):$($apiAMatchmaking.Port)"
         }
-        Set-ZlinkSampleUtf8File -Path $path -Value "$commonProperties`nsample.apiMatchmakingRouterEndpoint=$matchmakingEndpoint`nsample.$RoleName=$RoleValue"
+        Set-ZlinkSampleProperties -Path $path -Value "$commonProperties`nsample.apiMatchmakingRouterEndpoint=$matchmakingEndpoint`nsample.$RoleName=$RoleValue"
         Protect-ConfigFile $path
         return $path
     }
@@ -182,7 +184,7 @@ sample.matchmakingRouterEndpoint=tcp://$($matchmakingRouter.Host):$($matchmaking
     $playBConfig = Write-SampleConfig "play-b" "playNode" "b"
     $matchmakingConfig = Write-SampleConfig "matchmaking" "matchmakingNode" "matchmaking"
     $clientConfig = Join-Path $ConfigDir "client.properties"
-    Set-ZlinkSampleUtf8File -Path $clientConfig -Value @(
+    Set-ZlinkSampleProperties -Path $clientConfig -Value @(
         "sessionAStreamEndpoint=tcp://$($sessionAStream.Host):$($sessionAStream.Port)",
         "sessionBStreamEndpoint=tcp://$($sessionBStream.Host):$($sessionBStream.Port)"
     )

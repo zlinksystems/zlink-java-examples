@@ -31,7 +31,7 @@ public final class ZoneSpot implements ZLinkSpot<PlayerActor> {
     private final NodeCensus census;
     private final ZLinkActorClient actorClient;
     private final SampleTopology topology;
-    private final Map<String, PlayerActor> residents = new HashMap<>();
+    final Map<String, PlayerActor> residents = new HashMap<>();
     private final Map<String, Messages.EnterZoneReq> pendingJoins = new HashMap<>();
     private final Map<String, BorderSnapshot> borderSnapshots = new HashMap<>();
     private ZLinkTimer tickTimer;
@@ -185,32 +185,40 @@ public final class ZoneSpot implements ZLinkSpot<PlayerActor> {
                 .entrySet()
                 .removeIf(
                         entry ->
-                                tick - entry.getValue().tick() > ZoneWorldSpec.BORDER_EXPIRY_TICKS);
-        publishBorders();
-        List<Messages.PlayerView> players = statePlayers();
-        CompletionStage<Void> sends = CompletableFuture.completedFuture(null);
-        for (PlayerActor actor : List.copyOf(residents.values())) {
-            if (!actor.isBot()) {
-                sends =
-                        sends.thenCompose(
-                                ignored ->
-                                        actorClient
-                                                .sendToActor(
-                                                        actor.actorId(),
-                                                        new Messages.DeliverZoneStateMsg(
-                                                                context.spotId(), tick, players))
-                                                .submit());
-            }
-        }
-        return sends.exceptionally(
-                error -> {
-                    System.out.println(
-                            "zone tick delivery error zone="
-                                    + context.spotId()
-                                    + " detail="
-                                    + error.getMessage());
-                    return null;
-                });
+                                tick - entry.getValue().receivedAtTick()
+                                        >= ZoneWorldSpec.BORDER_EXPIRY_TICKS);
+        return publishBorders()
+                .thenCompose(
+                        ignored -> {
+                            List<Messages.PlayerView> players = statePlayers();
+                            CompletionStage<Void> sends = CompletableFuture.completedFuture(null);
+                            for (PlayerActor actor : List.copyOf(residents.values())) {
+                                if (!actor.isBot()) {
+                                    sends =
+                                            sends.thenCompose(
+                                                    sent ->
+                                                            actorClient
+                                                                    .sendToActor(
+                                                                            actor.actorId(),
+                                                                            new Messages
+                                                                                    .DeliverZoneStateMsg(
+                                                                                    context
+                                                                                            .spotId(),
+                                                                                    tick,
+                                                                                    players))
+                                                                    .submit());
+                                }
+                            }
+                            return sends.exceptionally(
+                                    error -> {
+                                        System.out.println(
+                                                "zone tick delivery error zone="
+                                                        + context.spotId()
+                                                        + " detail="
+                                                        + error.getMessage());
+                                        return null;
+                                    });
+                        });
     }
 
     public CompletionStage<Void> botTick() {
@@ -326,10 +334,10 @@ public final class ZoneSpot implements ZLinkSpot<PlayerActor> {
 
     public void applyBorder(Messages.ZoneBorderEvent event) {
         BorderSnapshot current = borderSnapshots.get(event.fromZoneId());
-        if (current == null || event.tick() >= current.tick()) {
+        if (current == null || event.tick() > current.tick()) {
             borderSnapshots.put(
                     event.fromZoneId(),
-                    new BorderSnapshot(event.tick(), List.copyOf(event.players())));
+                    new BorderSnapshot(event.tick(), tick, List.copyOf(event.players())));
         }
     }
 
@@ -374,8 +382,9 @@ public final class ZoneSpot implements ZLinkSpot<PlayerActor> {
                 .toList();
     }
 
-    private void publishBorders() {
+    private CompletionStage<Void> publishBorders() {
         // --8<-- [start:doc-zw-border-publish]
+        CompletionStage<Void> published = CompletableFuture.completedFuture(null);
         for (String target : ZoneWorldSpec.adjacentZones(context.spotId())) {
             List<Messages.PlayerView> border =
                     residents.values().stream()
@@ -396,15 +405,23 @@ public final class ZoneSpot implements ZLinkSpot<PlayerActor> {
                                             Messages.PlayerView::playerId,
                                             ZoneWorldSpec.UTF8_ORDER))
                             .toList();
-            context.outbound()
-                    .publish(
-                            ZoneWorldNames.ZONE_CHANNEL,
-                            ZoneWorldNames.borderTopic(context.spotId(), target),
-                            new Messages.ZoneBorderEvent(context.spotId(), target, tick, border))
-                    .submit();
+            Messages.ZoneBorderEvent event =
+                    new Messages.ZoneBorderEvent(context.spotId(), target, tick, border);
+            published =
+                    published.thenCompose(
+                            ignored ->
+                                    context.outbound()
+                                            .publish(
+                                                    ZoneWorldNames.ZONE_CHANNEL,
+                                                    ZoneWorldNames.borderTopic(
+                                                            context.spotId(), target),
+                                                    event)
+                                            .submit());
         }
+        return published;
         // --8<-- [end:doc-zw-border-publish]
     }
 
-    private record BorderSnapshot(long tick, List<Messages.PlayerView> players) {}
+    private record BorderSnapshot(
+            long tick, long receivedAtTick, List<Messages.PlayerView> players) {}
 }
